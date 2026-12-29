@@ -29,9 +29,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa", "spring.datasource.password=",
         "spring.jpa.hibernate.ddl-auto=create-drop",
-        "app.jwt-secret=integration-test-secret-at-least-32-bytes-long"
+        "springdoc.api-docs.enabled=true","springdoc.swagger-ui.enabled=true",
+        "app.ai-allowed-user-ids=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24"
 })
 class KitchenBridgeIntegrationTest {
+    private static final String SIGNING_KEY = UUID.randomUUID().toString();
+    @org.springframework.test.context.DynamicPropertySource
+    static void configureTestKey(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        registry.add("app.jwt-secret", () -> SIGNING_KEY);
+    }
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired RecipeRepository recipes;
@@ -47,9 +53,10 @@ class KitchenBridgeIntegrationTest {
         return result.getResponse().getContentAsString().isEmpty() ? null : mapper.readTree(result.getResponse().getContentAsString());
     }
     private String user() throws Exception {
+        String password = UUID.randomUUID().toString();
         String email = UUID.randomUUID() + "@example.com";
-        postJson("/api/auth/signup", null, mapper.writeValueAsString(java.util.Map.of("email",email,"password","password123","displayName","테스트")), 201);
-        return postJson("/api/auth/login", null, mapper.writeValueAsString(java.util.Map.of("email",email,"password","password123")), 200).path("accessToken").asText();
+        postJson("/api/auth/signup", null, mapper.writeValueAsString(java.util.Map.of("email",email,"password",password,"displayName","테스트")), 201);
+        return postJson("/api/auth/login", null, mapper.writeValueAsString(java.util.Map.of("email",email,"password",password)), 200).path("accessToken").asText();
     }
     private String createBody() {
         return """
@@ -209,5 +216,23 @@ class KitchenBridgeIntegrationTest {
         assertThat(stored).allSatisfy(value -> {
             assertThat(value.tokenHash).hasSize(64).isNotEqualTo(secret);
         });
+    }
+
+    @Test void rejectsInvalidSourcesAndStaleDelete() throws Exception {
+        String token = user();
+        var data = (com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(createBody());
+        data.put("sourceUrl", "file:///offline.txt");
+        postJson("/api/recipes",token,data.toString(),400);
+        data.put("sourceUrl", "https://example.org/menu");
+        long id = postJson("/api/recipes",token,data.toString(),201).path("id").asLong();
+        mvc.perform(delete("/api/recipes/"+id+"?expectedVersionNo=4").header("Authorization","Bearer "+token))
+            .andExpect(status().isConflict());
+        mvc.perform(get("/api/recipes?size=1").header("Authorization","Bearer "+token))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].ingredients[0].name").isNotEmpty());
+    }
+    @Test void aiClosedUnlessExplicitlyAllowed() {
+        var guard=new com.kitchenbridge.config.RequestGuard("");
+        assertThat(guard.allowsAi("1")).isFalse();
+        assertThat(new com.kitchenbridge.config.RequestGuard("3, 8").allowsAi("8")).isTrue();
     }
 }
