@@ -37,7 +37,7 @@ public class SecurityConfig {
     @Bean
     SecretKey jwtKey(@Value("${app.jwt-secret}") String secret) {
         byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length < 32) throw new IllegalStateException("JWT_SECRET must contain at least 32 UTF-8 bytes");
+        if (bytes.length < 32 || secret.isBlank() || secret.startsWith("replace-with-") || secret.startsWith("local-development-only-")) throw new IllegalStateException("JWT_SECRET must contain at least 32 UTF-8 bytes");
         return new SecretKeySpec(bytes, "HmacSHA256");
     }
     @Bean JwtEncoder jwtEncoder(SecretKey key) { return new NimbusJwtEncoder(new ImmutableSecret<>(key)); }
@@ -58,10 +58,11 @@ public class SecurityConfig {
                     messages.textFor(locale, "error.authentication"), List.of()));
         };
         return http.csrf(csrf -> csrf.disable())
+                .headers(h -> h.contentSecurityPolicy(c -> c.policyDirectives("default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login", "/api/auth/guest", "/api/auth/guest/token").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/languages", "/api/i18n").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/food/**", "/favicon.svg", "/api/languages", "/api/i18n").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(unauthorized))
