@@ -13,16 +13,23 @@ public interface RecipeRepository extends JpaRepository<Recipe, Long> {
     @Query("select r from Recipe r where r.id = :id and r.owner.id = :ownerId and r.deletedAt is null")
     Optional<Recipe> lockOwned(@Param("id") Long id, @Param("ownerId") Long ownerId);
 
-    @Query("""
-        select r from Recipe r, RecipeVersion v
-        where v.recipe = r and v.versionNo = r.currentVersionNo
+    @Query(value = """
+        select v from RecipeVersion v join fetch v.recipe r
+        where v.versionNo = r.currentVersionNo
           and r.owner.id = :ownerId and r.deletedAt is null
           and lower(v.name) like lower(concat('%', :name, '%'))
           and lower(v.category) like lower(concat('%', :category, '%'))
           and (:ingredient = '' or exists (select i.id from Ingredient i
                where i.version = v and lower(i.name) like lower(concat('%', :ingredient, '%'))))
         order by r.id desc
+        """, countQuery = """
+        select count(v) from RecipeVersion v join v.recipe r
+        where v.versionNo = r.currentVersionNo and r.owner.id = :ownerId and r.deletedAt is null
+          and lower(v.name) like lower(concat('%', :name, '%'))
+          and lower(v.category) like lower(concat('%', :category, '%'))
+          and (:ingredient = '' or exists (select i.id from Ingredient i
+               where i.version = v and lower(i.name) like lower(concat('%', :ingredient, '%'))))
         """)
-    Page<Recipe> search(@Param("ownerId") Long ownerId, @Param("name") String name,
+    Page<RecipeVersion> search(@Param("ownerId") Long ownerId, @Param("name") String name,
                         @Param("ingredient") String ingredient, @Param("category") String category, Pageable pageable);
 }

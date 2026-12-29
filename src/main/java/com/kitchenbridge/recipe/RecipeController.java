@@ -31,7 +31,7 @@ public class RecipeController {
     @PutMapping("/{id}")
     public RecipeView update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id, @Valid @RequestBody UpdateRequest request) { return service.update(userId(jwt), id, request); }
     @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) { service.delete(userId(jwt), id); }
+    public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id, @RequestParam(required = false) Integer expectedVersionNo) { service.delete(userId(jwt), id, expectedVersionNo); }
     @GetMapping("/{id}/versions")
     public List<VersionView> history(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) { return service.history(userId(jwt), id); }
     @GetMapping("/{id}/versions/{versionNo}")

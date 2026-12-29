@@ -64,6 +64,16 @@ public class RecipeService {
         UserAccount owner = users.findById(userId).orElseThrow(() -> AppException.notFound("error.userNotFound"));
         if (request.sourceType() != SourceType.MANUAL && (request.sourceText() == null || request.sourceText().isBlank()))
             throw AppException.badRequest("error.sourceRequired");
+        if (request.sourceUrl() != null && !request.sourceUrl().isBlank()) {
+            try {
+                java.net.URI link = java.net.URI.create(request.sourceUrl());
+                if (link.getHost()==null || link.getRawUserInfo()!=null ||
+                    !("https".equalsIgnoreCase(link.getScheme()) || "http".equalsIgnoreCase(link.getScheme())))
+                    throw new IllegalArgumentException();
+            } catch (IllegalArgumentException ex) {
+                throw AppException.badRequest("error.sourceUrl");
+            }
+        }
         Recipe recipe = new Recipe(owner, request.sourceType(), request.sourceText(), request.sourceUrl());
         recipe.currentVersionNo = 1;
         recipes.save(recipe);
@@ -76,11 +86,11 @@ public class RecipeService {
     }
     @Transactional(readOnly = true)
     public SearchResult search(Long userId, String name, String ingredient, String category, int page, int size) {
-        if (page < 0 || size < 1 || size > 100) throw AppException.badRequest("error.pageRange");
+        if (page < 0 || (long) page * size > Integer.MAX_VALUE || size < 1 || size > 100) throw AppException.badRequest("error.pageRange");
         var result = recipes.search(userId, clean(name), clean(ingredient), clean(category), PageRequest.of(page, size));
-        List<RecipeSummary> items = result.getContent().stream().map(r -> {
-            RecipeVersion v = version(r, r.currentVersionNo);
-            return new RecipeSummary(r.id, v.name, v.category, v.servings, r.currentVersionNo, r.createdAt);
+        List<RecipeSummary> items = result.getContent().stream().map(v -> {
+            return new RecipeSummary(v.recipe.id, v.name, v.category, v.servings, v.versionNo, v.recipe.createdAt,
+                    v.createdAt, v.ingredients.stream().map(i -> new IngredientInput(i.name,i.quantity,i.unit,i.note)).toList());
         }).toList();
         return new SearchResult(items, page, size, result.getTotalElements(), result.getTotalPages());
     }
@@ -117,8 +127,9 @@ public class RecipeService {
         return view(recipe, saved);
     }
     @Transactional
-    public void delete(Long userId, Long id) {
+    public void delete(Long userId, Long id, Integer expected) {
         Recipe recipe = locked(userId, id);
+        if (expected != null) checkVersion(recipe, expected);
         recipe.deletedAt = Instant.now(); // 원본과 모든 버전은 DB에 남긴다.
     }
     @Transactional(readOnly = true)

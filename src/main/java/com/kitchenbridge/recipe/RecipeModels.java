@@ -32,7 +32,7 @@ public final class RecipeModels {
                               List<IngredientInput> ingredients, List<String> steps, String changeNote, Instant createdAt) {}
     public record RecipeView(Long id, SourceType sourceType, String sourceText, String sourceUrl,
                              int currentVersionNo, Instant createdAt, VersionView version) {}
-    public record RecipeSummary(Long id, String name, String category, BigDecimal servings, int currentVersionNo, Instant createdAt) {}
+    public record RecipeSummary(Long id, String name, String category, BigDecimal servings, int currentVersionNo, Instant createdAt, Instant updatedAt, List<IngredientInput> ingredients) {}
     public record SearchResult(List<RecipeSummary> items, int page, int size, long totalItems, int totalPages) {}
     public record ScaleResult(int sourceVersionNo, BigDecimal factor, BigDecimal servings,
                               List<IngredientInput> ingredients, List<String> steps, String message) {}
