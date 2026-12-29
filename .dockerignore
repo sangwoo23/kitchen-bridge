@@ -1,3 +1,11 @@
-target
-.git
-.env
+*
+!pom.xml
+!start.sh
+!src/
+!src/**
+!web/
+!web/**
+web/node_modules
+web/dist
+**/.env*
+**/*.log

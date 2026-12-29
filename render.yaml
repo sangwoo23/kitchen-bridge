@@ -1,0 +1,43 @@
+# Isolated demonstration environment, separate from the existing demo.
+services:
+  - type: web
+    name: kitchen-bridge-sw23
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: deploy-web
+    autoDeployTrigger: "off"
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/languages
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: RENDER_PG_URL
+        fromDatabase:
+          name: kitchen-bridge-sw23-db
+          property: connectionString
+      - key: DB_USER
+        fromDatabase:
+          name: kitchen-bridge-sw23-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: kitchen-bridge-sw23-db
+          property: password
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "4"
+      - key: SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE
+        value: "1"
+      - key: SERVER_TOMCAT_THREADS_MAX
+        value: "24"
+      - key: SERVER_TOMCAT_THREADS_MIN_SPARE
+        value: "2"
+      - key: JAVA_TOOL_OPTIONS
+        value: "-Xms64m -Xmx224m -XX:MaxMetaspaceSize=136m -Xss512k -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -XX:ReservedCodeCacheSize=48m -XX:MaxDirectMemorySize=32m -XX:+ExitOnOutOfMemoryError"
+databases:
+  - name: kitchen-bridge-sw23-db
+    plan: free
+    region: singapore
+    databaseName: kitchen_bridge
+    user: kitchen
+    ipAllowList: []

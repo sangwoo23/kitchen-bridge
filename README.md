@@ -2,7 +2,21 @@
 
 YouTube動画の説明欄や入力テキストから、レシピを抽出・整理・編集するためのJavaバックエンドAPIです。
 
-現在はSwagger UIを使ってローカルで操作します。Web画面やモバイルアプリは未実装です。
+[公開デモ（日本語）](https://kitchen-bridge-recipes.sugarymarshmallow2.chatgpt.site/?lang=ja) · [한국어](https://kitchen-bridge-recipes.sugarymarshmallow2.chatgpt.site/?lang=ko)
+
+**30秒で試す**　「レシピを見る」から人数を2人分から3人分に変更し、パスタが180 gから270 gになることを確認できます。「自分用にコピー」で保存し、編集後は更新履歴から元の内容を新しい版として復元できます。
+
+このブランチでは React + TypeScript の画面を Spring Boot から配信します。ログイン後は PostgreSQL、未ログイン時はブラウザの IndexedDB に保存します。公開デモは同じ操作を試せる別環境（Worker + D1）です。ログインなしでも試せます。データは環境間で同期されません。外部 AI 機能は公開デモには接続していません。
+
+## Spring Boot サーバーのデプロイ
+
+[Render で構成を開く](https://render.com/deploy?repo=https://github.com/sangwoo23/kitchen-bridge/tree/deploy-web) · [構成ファイル](render.yaml)
+
+`deploy-web` ブランチでは React と Spring Boot を 1 つの Docker イメージにまとめます。Render で新規の無料 Web サービスと非公開 PostgreSQL を使用します。認証用の署名キーはデプロイ時に生成します。AI と YouTube の外部呼び出しは初期設定で無効です。自動デプロイも停止しています。
+
+- 起動後は `/api/languages` と `/` を確認します。API テストはビルド中に実行されます。
+- [無料プラン](https://render.com/docs/free) のデータベースは作成から 30 日後に期限切れとなります。デモにはサンプルデータを使用してください。長期保存には永続的なデータベースとバックアップが必要です。
+- 自分の環境にデプロイする場合は、サービスと DB がいずれも Free であることを確認してください。
 
 ## 開発背景
 
@@ -42,7 +56,7 @@ AIの抽出や提案はプレビューであり、自動的には保存・適用
 
 ```mermaid
 flowchart TD
-    UI[Swagger UI] --> API[Spring Boot API]
+    UI[React] --> API[Spring Boot API]
     API --> DB[(PostgreSQL)]
     API --> AI[OpenAI API]
     API --> YT[YouTube Data API]
@@ -90,17 +104,19 @@ copy .env.example .env
 notepad .env
 ```
 
-`.env`の `DB_PASSWORD` と `JWT_SECRET` を設定して保存します。AI機能を使用する場合は `OPENAI_API_KEY`、YouTube動画の説明欄を読み込む場合は `YOUTUBE_API_KEY` も設定します。外部APIの利用には、それぞれの設定・利用枠が必要です。OpenAI APIは利用量に応じた料金が発生する場合があります。APIキーや`.env`はリポジトリへ公開しません。
+`.env`の `DB_PASSWORD` と 32 バイト以上のランダムな `JWT_SECRET` を別々に設定して保存します。AI機能を使用する場合は `OPENAI_API_KEY`、YouTube動画の説明欄を読み込む場合は `YOUTUBE_API_KEY` も設定します。`AI_ALLOWED_USER_IDS` に許可したユーザー ID だけが AI を利用できます。外部APIの利用には、それぞれの設定・利用枠が必要です。OpenAI APIは利用量に応じた料金が発生する場合があります。APIキーや`.env`はリポジトリへ公開しません。
 
 ```cmd
 docker compose up --build
 ```
 
-起動後、ブラウザーで `http://localhost:8080/swagger-ui/index.html` を開きます。
+起動後、ブラウザーで `http://localhost:8080/` を開きます。右上のユーザーアイコンから登録・ログインできます。アクセストークンはメモリのみに保持され、再読み込みまたは1時間の有効期限後は再ログインが必要です。端末内の保存内容は自動移行されません。JWT_SECRET はランダムな32バイト以上の値を使用します。開発時にのみ DOCS_ENABLED=true を指定すると /swagger-ui/index.html を利用できます。
 
-### Swagger UIでの操作例
+**AI は初期状態で無効です。** 本人のユーザーIDを確認し、AI_ALLOWED_USER_IDS にカンマ区切りで指定します。未作成のIDは指定しないでください。設定後にアプリを再起動します。AI抽出時には入力内容や動画の説明欄が外部サービスに送信されます。公開前にプロバイダー側の予算と利用枠も設定してください。
 
-1. `POST /api/auth/guest`で **Try it out** → **Execute** を押し、匿名ユーザーを作成します。
+### Swagger UIでの操作例（開発環境・許可済みのユーザーのみ）
+
+1. 開発用アカウントの ID を `AI_ALLOWED_USER_IDS` に登録し、再起動後に `POST /api/auth/login` でログインします。
 2. 応答の`accessToken`の値をコピーし、画面上部の **Authorize** に入力します。
 3. `POST /api/extractions/text`で`Accept-Language`に`ja`を指定し、以下のJSONを送信します。
 
@@ -123,15 +139,26 @@ docker run --rm kitchen-bridge-check mvn -B -ntp test
 
 ## 動作確認と現在の状態
 
-- Dockerでの起動とSwagger UIからの操作を行い、実際のOpenAI APIを使ったテキスト抽出でHTTP 200の応答を確認しました。
+- この構成の結合テストでは、実際の外部 AI API へのリクエストを行いません。
 - JUnit、MockMvc、H2を使ったテストコードを用意しています。その他のAPIやYouTube連携を含め、検証と改善を継続しています。AIの応答は誤る可能性があるため、元の情報との照合が必要です。
-- このリポジトリはバックエンドAPIです。Web・モバイル画面とインターネット公開は今後の課題です。
-- 初期コードの作成には生成AIを活用しました。仕様を検討し、コードの理解と動作確認・改善を進めています。
+- React画面とJava APIを同梱できます。APIの自動テスト10件を実行し、別途PostgreSQLで主要な操作を確認しました。
+- 初期コードの作成・レビュー・テスト作成・デプロイ準備には生成AIを活用しています。
 
 ## 今後の改善
 
-- Web画面とモバイル向け画面の実装
+- モバイルアプリ化とログイン後のデータ移行
 - 外部APIとPostgreSQLを用いた結合テストの拡充
 - 共有されたレシピを別言語で安全に表示する方法の検討
 - 匿名利用の認証情報の安全な保存とデータ復旧方法
 - 公開環境での利用制限、データベース移行・バックアップ
+
+## Photos
+
+Illustrative images from Unsplash, reused from the previous Kitchen Bridge demo.
+
+- chicken: photo-1532550907401-a500c9a57435
+- pasta: photo-1473093295043-cdd812d0e601
+- salad: photo-1512621776951-a57141f2eefd
+- rice: photo-1512058564366-18510be2db19
+- soup: photo-1547592180-85f173990554
+- toast: photo-1525351484163-7529414344d8
