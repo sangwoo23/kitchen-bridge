@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.*;
 
 class OpenAiClientTest {
+    private final AiCallBudget budget = org.mockito.Mockito.mock(AiCallBudget.class);
     @Test
     void sendsStructuredResponsesRequestAndReadsTextAfterOtherOutputItems() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
@@ -34,8 +35,10 @@ class OpenAiClientTest {
         server.start();
         try {
             URI endpoint = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/responses");
-            OpenAiClient client = new OpenAiClient(mapper, "test-key", "test-model", endpoint);
+            OpenAiClient client = new OpenAiClient(mapper, "test-key", "test-model", endpoint, budget);
             JsonNode result = client.structured("recipe", "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", "instructions", "닭 300g");
+            org.mockito.Mockito.verify(budget).reserve();
+            assertThat(body.get().path("max_output_tokens").asInt()).isEqualTo(4000);
             assertThat(result.path("ingredients").get(0).asText()).isEqualTo("닭");
             assertThat(authorization.get()).isEqualTo("Bearer test-key");
             assertThat(body.get().path("model").asText()).isEqualTo("test-model");
@@ -46,8 +49,15 @@ class OpenAiClientTest {
         } finally { server.stop(0); }
     }
     @Test void missingKeyFailsBeforeNetworkRequest() {
-        OpenAiClient client = new OpenAiClient(new ObjectMapper(), "", "model", URI.create("http://127.0.0.1:1"));
+        OpenAiClient client = new OpenAiClient(new ObjectMapper(), "", "model", URI.create("http://127.0.0.1:1"), budget);
         assertThatThrownBy(() -> client.structured("x", "{}", "test", "text"))
                 .isInstanceOf(AppException.class).hasMessage("error.aiKey");
+    }
+
+    @Test void oversizedInputDoesNotSpendQuota() {
+        var client = new OpenAiClient(new ObjectMapper(), "test-key", "model", URI.create("http://127.0.0.1:1"), budget);
+        assertThatThrownBy(() -> client.structured("x", "{}", "test", "가".repeat(8001)))
+                .isInstanceOf(AppException.class).hasMessage("error.aiSize");
+        org.mockito.Mockito.verifyNoInteractions(budget);
     }
 }
