@@ -2,9 +2,11 @@
 
 YouTube動画の説明欄や入力テキストから、レシピを抽出・整理・編集するためのJavaバックエンドAPIです。
 
-[公開デモ（日本語）](https://kitchen-bridge-recipes.sugarymarshmallow2.chatgpt.site/?lang=ja) · [한국어](https://kitchen-bridge-recipes.sugarymarshmallow2.chatgpt.site/?lang=ko)
+[Spring Boot 版（日本語）](https://kitchen-bridge-sw23.onrender.com/?lang=ja) · [한국어](https://kitchen-bridge-sw23.onrender.com/?lang=ko) · [別環境の公開デモ（日本語）](https://kitchen-bridge-recipes.sugarymarshmallow2.chatgpt.site/?lang=ja) · [한국어](https://kitchen-bridge-recipes.sugarymarshmallow2.chatgpt.site/?lang=ko)
 
 **30秒で試す**　「レシピを見る」から人数を2人分から3人分に変更し、パスタが180 gから270 gになることを確認できます。「自分用にコピー」で保存し、編集後は更新履歴から元の内容を新しい版として復元できます。
+
+Spring Boot 版の初回表示には時間がかかる場合があります。デモ用のデータベースには保存期限があります。テストにはサンプルをお使いください。
 
 このブランチでは React + TypeScript の画面を Spring Boot から配信します。ログイン後は PostgreSQL、未ログイン時はブラウザの IndexedDB に保存します。公開デモは同じ操作を試せる別環境（Worker + D1）です。ログインなしでも試せます。データは環境間で同期されません。外部 AI 機能は公開デモには接続していません。
 
@@ -112,9 +114,11 @@ docker compose up --build
 
 起動後、ブラウザーで `http://localhost:8080/` を開きます。右上のユーザーアイコンから登録・ログインできます。アクセストークンはメモリのみに保持され、再読み込みまたは1時間の有効期限後は再ログインが必要です。端末内の保存内容は自動移行されません。JWT_SECRET はランダムな32バイト以上の値を使用します。開発時にのみ DOCS_ENABLED=true を指定すると /swagger-ui/index.html を利用できます。
 
-**AI は初期状態で無効です。** 本人のユーザーIDを確認し、AI_ALLOWED_USER_IDS にカンマ区切りで指定します。未作成のIDは指定しないでください。設定後にアプリを再起動します。AI抽出時には入力内容や動画の説明欄が外部サービスに送信されます。公開前にプロバイダー側の予算と利用枠も設定してください。
+**AI は初期状態で無効です。** 本人のユーザーIDを確認し、AI_ALLOWED_USER_IDS にカンマ区切りで指定します。ログイン後に右上のユーザーアイコンから自分の番号を確認できます。未作成のIDは指定しないでください。設定後にアプリを再起動します。AI抽出時には入力内容や動画の説明欄が外部サービスに送信されます。公開前にプロバイダー側の予算と利用枠も設定してください。
 
 ### Swagger UIでの操作例（開発環境・許可済みのユーザーのみ）
+
+AI 呼び出しは同一データベース全体で 1 日 2 回までです。日本時間の午前 0 時にリセットされ、再起動しても回数は保持されます。変更には環境変数 `AI_DAILY_LIMIT` を使います。OpenAI への送信直前に回数を確保するため、送信後のタイムアウトや失敗も含みます。1 回の入力は 24,000 バイト以内、出力は最大 4,000 トークンです。アプリ内の制限はプロバイダーの請求上限とは別です。
 
 1. 開発用アカウントの ID を `AI_ALLOWED_USER_IDS` に登録し、再起動後に `POST /api/auth/login` でログインします。
 2. 応答の`accessToken`の値をコピーし、画面上部の **Authorize** に入力します。
