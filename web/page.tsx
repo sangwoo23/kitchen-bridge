@@ -9,11 +9,15 @@ import {
   login,
   type Account,
 } from "./connection";
+import { Fridge } from "./FridgePanel";
 import { scaleRecipe } from "./domain.mjs";
 import { safeSource } from "./book.mjs";
 import { samples } from "./seeds";
 import { importKind, parseLines } from "./paste.mjs";
 import {
+  Refrigerator,
+  ArrowLeftRight,
+  Clapperboard,
   Heart,
   ChevronRight,
   UserRound,
@@ -319,6 +323,8 @@ export default function Home() {
   const textTooLong = kind === "text" && new TextEncoder().encode(paste).length > 24000;
   const aiStatus = !account?.allowed
     ? tr("AI는 허용된 계정에서만 쓸 수 있어요.", "AIは許可されたアカウントでのみ使えます。")
+    : account.video && account.ai ? tr("영상·음성 분석, 설명란·텍스트 추출과 재료 대체 추천을 쓸 수 있어요.", "動画・音声の分析、概要欄・テキストの抽出、代替食材の提案が使えます。")
+    : account.video ? tr("영상·음성 분석을 쓸 수 있어요.", "動画・音声を分析できます。")
     : !account.ai ? tr("AI 연결 설정을 확인해 주세요.", "AIの接続設定を確認してください。")
     : account.youtube ? tr("텍스트와 YouTube 설명에서 추출할 수 있어요.", "テキストとYouTubeの概要欄から抽出できます。")
     : tr("텍스트 추출을 사용할 수 있어요.", "テキストから抽出できます。");
@@ -475,14 +481,20 @@ export default function Home() {
       0,
     );
   }
-  async function importText(ai = false) {
+  async function refreshQuota() {
+    const flags = await features().catch(() => ({remaining:0}));
+    setAccount(previous => previous?.mode==="spring" ? {...previous,...flags} : previous);
+  }
+  async function importText(ai = false, video = false) {
     if (busy || kind === "empty" || kind === "invalid") return;
     if (!ai && kind !== "text") return;
-    if (ai && (!account?.ai || !account.remaining || textTooLong || (kind === "youtube" && !account.youtube))) return;
+    if (ai && (!account?.remaining || textTooLong || (video
+      ? kind!=="youtube" || !account.video
+      : !account.ai || (kind==="youtube" && !account.youtube)))) return;
     setBusy(true);
     setError("");
     try {
-      const info = ai ? await extract(paste.trim(), lang) : null;
+      const info = ai ? await extract(paste.trim(), lang, video) : null;
       const data = info?.extracted || parseLines(paste);
       if (!data.ingredients.length && !data.steps.length) {
         throw Error(tr(
@@ -517,10 +529,7 @@ export default function Home() {
     } catch (e: any) {
       setError(e.message);
     } finally {
-      if (ai) {
-        const flags = await features().catch(() => ({remaining:0}));
-        setAccount((previous) => previous && ({...previous, ...flags}));
-      }
+      if (ai) await refreshQuota();
       setBusy(false);
     }
   }
@@ -613,7 +622,7 @@ export default function Home() {
   }
   function close() {
     if (busy) return;
-    if (["history", "cook", "delete"].includes(modal)) {
+    if (["history", "cook", "delete", "swap"].includes(modal)) {
       setModal("detail");
       setError("");
       return;
@@ -808,6 +817,10 @@ export default function Home() {
                 {title}
               </button>
             ))}
+            <button type="button" aria-haspopup="dialog" disabled={!account}
+              onClick={() => {setError("");setModal("pantry")}}>
+              <Refrigerator size={17}/>{tr("냉장고", "冷蔵庫")}
+            </button>
           </nav>
           <div className="tools">
             <button
@@ -1043,6 +1056,15 @@ export default function Home() {
           </a>
         </div>
       </main>
+      {account && (modal === "pantry" || modal === "swap") && (
+        <Modal close={close} className="pantry-modal">
+          <Fridge account={account} lang={lang} closeButton={closeButton}
+            refresh={refreshQuota} onBusy={setBusy}
+            dish={modal==="swap" && v ? {...v,ingredients:scaled?.ingredients ?? v.ingredients,
+              servings:scaled?.servings ?? v.servings} : undefined}
+            apply={draft => {startEdit();setForm(draft);setDirty(true)}}/>
+        </Modal>
+      )}
       {modal === "account" && (
         <Modal close={close} className="account-modal">
           <div className="modal-heading">
@@ -1079,7 +1101,7 @@ export default function Home() {
               <div className="access-summary">
                 <strong>{tr("내 계정 번호", "アカウント番号")} {account.id}</strong>
                 <p>{aiStatus}</p>
-                {account.ai && <small>{remaining}</small>}
+                {(account.ai || account.video) && <small>{remaining}</small>}
               </div>
             )}
             {isSpring ? (
@@ -1480,6 +1502,10 @@ export default function Home() {
                     </button>
                   </div>
                 )}
+                {v.ingredients.length>0 && <button type="button" className="swap-open"
+                  disabled={busy} onClick={() => {setError("");setModal("swap")}}>
+                  <ArrowLeftRight size={17}/>{tr("냉장고 재료로 바꾸기","冷蔵庫の食材で置き換え")}
+                </button>}
                 <ul className="ingredient-list">
                   {(scaled?.ingredients || v.ingredients).map(
                     (i: Item, k: number) => (
@@ -1559,10 +1585,13 @@ export default function Home() {
               <UserRound size={15} />
               {storage}
             </small>
-            {!editing && (
-              <details className="paste" open={account?.ai || undefined}>
+            {form.changeNote?.includes(" → ") && <p className="pantry-hint">
+              {form.changeNote} · {tr("조리법에 남은 원래 재료명과 분량을 확인하고 저장하세요.","手順に残った元の食材名と分量を確認してから保存してください。")}
+            </p>}
+            {!editing && !form.changeNote && (
+              <details className="paste" open={account?.ai || account?.video || undefined}>
                 <summary>
-                  {account?.youtube
+                  {account?.youtube || account?.video
                     ? tr("YouTube 링크나 텍스트로 가져오기", "YouTubeのリンク・テキストから取り込む")
                     : tr("재료와 조리법을 한 번에 붙여넣기", "材料と手順をまとめて入力")}
                 </summary>
@@ -1570,10 +1599,11 @@ export default function Home() {
                   {tr("재료는 한 줄에 하나씩, 조리 단계는 1. 부터 적어 주세요. 적용하면 아래 재료와 단계가 바뀌어요.",
                       "材料は1行に1つ、手順は 1. から始めます。反映すると下の材料と手順が置き換わります。")}
                 </p>
-                {account?.youtube && (
+                {(account?.youtube || account?.video) && (
                   <p className="import-info">
-                    {tr("YouTube 링크 하나를 넣으면 공개 설명란에서 레시피를 찾아요. 설명에 없는 내용은 자막을 직접 붙여넣어 주세요.",
-                        "YouTubeのリンクを1つ貼ると公開の概要欄を読み込みます。情報が足りなければ字幕を直接貼り付けてください。")}
+                    {account?.video ? tr("YouTube 링크를 붙여 넣으세요. 15분 이내 공개 영상은 음성·화면을 분석할 수 있어요. 긴 영상은 설명란을 이용해 주세요.",
+                      "YouTubeのリンクを貼り付けてください。15分以内の公開動画は映像と音声を分析できます。長い動画は概要欄をご利用ください。")
+                      : tr("링크를 붙여 넣으면 공개 설명란에서 레시피를 찾아요.", "リンクを貼り付けると公開の概要欄からレシピを探せます。")}
                   </p>
                 )}
                 <textarea
@@ -1590,7 +1620,7 @@ export default function Home() {
                 />
                 {kind === "invalid" ? (
                   <p className="import-warn" role="alert">{tr("공개 YouTube 영상 링크 하나 또는 레시피 원문을 넣어 주세요.", "公開YouTube動画のリンク1つかレシピ本文を入力してください。")}</p>
-                ) : kind === "youtube" && !account?.youtube ? (
+                ) : kind === "youtube" && !account?.youtube && !account?.video ? (
                   <p className="import-warn" role="status">{tr("이 보관함에서는 영상 링크를 불러올 수 없어요. 설명란의 레시피를 복사해 붙여넣어 주세요.", "この保存先では動画のリンクを取り込めません。概要欄のレシピを貼り付けてください。")}</p>
                 ) : account?.ai && textTooLong ? (
                   <p className="import-warn">{tr("AI 추출을 하려면 내용을 24,000바이트까지 줄여 주세요.", "AI抽出には24,000バイト以内のテキストを入力してください。")}</p>
@@ -1601,6 +1631,12 @@ export default function Home() {
                       {tr("줄별로 적용", "行ごとに反映")}
                     </button>
                   )}
+                  {kind === "youtube" && account?.video && (
+                    <button type="button" className="button primary" disabled={busy || !account.remaining}
+                      onClick={() => importText(true,true)}>
+                      <Clapperboard size={17}/>{tr("영상·음성 분석", "映像・音声を分析")}
+                    </button>
+                  )}
                   {account?.ai && (
                     <button type="button" className="button dark"
                       disabled={busy || !account.remaining || textTooLong || !(kind === "text" || (kind === "youtube" && account.youtube))}
@@ -1609,11 +1645,13 @@ export default function Home() {
                     </button>
                   )}
                 </div>
-                {account?.ai && (
+                {(account?.ai || account?.video) && (
                   <p className="import-info" role="status">
-                    {remaining}<br/>
-                    {tr("AI 추출을 누르면 원문이나 영상 설명을 OpenAI로 보내고 사용료가 발생해요. 줄별 적용은 무료예요.",
-                        "AI抽出では本文または動画の説明をOpenAIに送り、利用料がかかります。行ごとの反映は無料です。")}
+                    {busy ? tr("처리 중이에요. 이 창을 열어 두세요.", "処理中です。この画面でお待ちください。") : remaining}<br/>
+                    {kind==="youtube" && account?.video && <>{tr("영상·음성 분석은 공개 링크를 Google Gemini에 보내요. 무료 요청과 응답은 검토·학습에 사용될 수 있어요.",
+                      "動画分析では公開リンクをGoogle Geminiに送信します。無料枠の入出力はレビュー・学習に使われる場合があります。")}<br/></>}
+                    {tr("텍스트·설명란 AI 추출은 원문을 OpenAI로 보내고 사용료가 발생할 수 있어요. 줄별 적용은 무료예요.",
+                        "テキスト・概要欄のAI抽出では原文をOpenAIに送信し、料金がかかる場合があります。行ごとの反映は無料です。")}
                   </p>
                 )}
               </details>
