@@ -59,7 +59,7 @@ public class AiService {
     public record TranslationPreview(int sourceVersionNo, String targetLanguage, String name, String category,
                                      BigDecimal servings, List<IngredientInput> ingredients, List<String> steps,
                                      String message) {}
-    private static final String EXTRACT_SCHEMA = """
+    static final String EXTRACT_SCHEMA = """
       {"type":"object","additionalProperties":false,"properties":{
         "servings":{"type":["number","null"]},
         "ingredients":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{

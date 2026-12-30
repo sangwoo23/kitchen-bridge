@@ -8,7 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.net.URI;
-import java.net.URLEncoder;
+import java.time.format.DateTimeParseException;
 import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -53,25 +53,43 @@ public class YouTubeClient {
             throw AppException.badRequest("error.youtubeUrl");
         }
     }
-    public String description(String url) {
-        String id = videoId(url);
+    private JsonNode metadata(String id, String parts) {
         if (!configured()) throw AppException.unavailable("error.youtubeKey");
-        String key = URLEncoder.encode(apiKey, StandardCharsets.UTF_8);
-        URI uri = URI.create("https://www.googleapis.com/youtube/v3/videos?part=snippet&id=" + id + "&key=" + key);
+        URI uri = URI.create("https://www.googleapis.com/youtube/v3/videos?part=" + parts + "&id=" + id);
         try {
-            HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET().build();
+            HttpRequest request = HttpRequest.newBuilder(uri).header("x-goog-api-key", apiKey.strip()).timeout(Duration.ofSeconds(20)).GET().build();
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300)
                 throw new AppException(HttpStatus.BAD_GATEWAY, "error.youtubeUpstream", response.statusCode());
             JsonNode items = mapper.readTree(response.body()).path("items");
             if (!items.isArray() || items.isEmpty()) throw AppException.notFound("error.youtubeNotFound");
-            String description = items.get(0).path("snippet").path("description").asText("").trim();
-            if (description.isBlank()) throw AppException.badRequest("error.youtubeEmpty");
-            return description;
+            return items.get(0);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); throw AppException.unavailable("error.youtubeInterrupted");
         } catch (IOException e) {
             throw new AppException(HttpStatus.BAD_GATEWAY, "error.youtubeConnection");
+        }
+    }
+    public String description(String url) {
+        var snippet = metadata(videoId(url), "snippet").path("snippet");
+        String description = snippet.path("description").asText("").trim();
+        if (description.isBlank()) throw AppException.badRequest("error.youtubeEmpty");
+        return description;
+    }
+    public String checkedPublicUrl(String url) {
+        String id = videoId(url);
+        checkPublic(metadata(id,"status,contentDetails"));
+        return "https://www.youtube.com/watch?v=" + id;
+    }
+    static void checkPublic(JsonNode item) {
+        if (!"public".equals(item.path("status").path("privacyStatus").asText()))
+            throw AppException.notFound("error.youtubeNotFound");
+        try {
+            Duration length = Duration.parse(item.path("contentDetails").path("duration").asText());
+            if (!length.isPositive() || length.compareTo(Duration.ofMinutes(15)) > 0)
+                throw AppException.badRequest("error.videoLength");
+        } catch (DateTimeParseException e) {
+            throw AppException.badRequest("error.videoLength");
         }
     }
 }
