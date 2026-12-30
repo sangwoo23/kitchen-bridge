@@ -29,3 +29,27 @@ export function parseLines(text) {
   }
   return { ingredients, steps };
 }
+
+// A pasted URL must never become an ingredient or be sent as arbitrary text.
+export function importKind(value) {
+  const s = value.trim();
+  if (!s) return "empty";
+  if (!/^(?:https?:\/\/|(?:[a-z]+\.)?youtube\.com\/|(?:www\.)?youtu\.be\/)/i.test(s)) return "text";
+  try {
+    if (/\s/.test(s)) return "invalid";
+    const u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s);
+    const short = ["youtu.be", "www.youtu.be"].includes(u.hostname);
+    if (u.username || u.password || u.port || (!short && !["www.youtube.com", "youtube.com", "m.youtube.com", "music.youtube.com"].includes(u.hostname))) return "invalid";
+    const id = short ? u.pathname.slice(1) : u.pathname === "/watch" ? u.searchParams.get("v") :
+      u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)\/?$/)?.[1];
+    return /^[\w-]{11}$/.test(id || "") ? "youtube" : "invalid";
+  } catch { return "invalid"; }
+}
+
+export function canonicalVideo(value) {
+  if (importKind(value) !== "youtube") throw new Error("Invalid YouTube URL");
+  const s = value.trim();
+  const u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s);
+  const id = u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.split("/").filter(Boolean).at(-1);
+  return "https://www.youtube.com/watch?v=" + id;
+}

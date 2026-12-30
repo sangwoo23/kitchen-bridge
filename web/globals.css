@@ -2224,3 +2224,23 @@ body {
 .kb .modal .step-editor textarea {
   font-size: 1rem;
 }
+
+.access-summary {
+  background: var(--soft);
+  border: 1px solid #dce6d5;
+  border-radius: 14px;
+  padding: 15px 18px;
+  margin-bottom: 20px;
+  color: var(--green);
+}
+.access-summary strong { display:block; font-size:1rem; }
+.accountContent .access-summary p {margin: 6px 0 0;}
+.accountContent .access-summary small {display:block; margin:5px 0 0;}
+.paste-actions {display:flex; flex-wrap:wrap; gap:8px;}
+.paste .import-info {color:#465740;font-size:.87rem;line-height:1.55}
+.paste .import-warn {color:#8d351c;font-size:.9rem;font-weight:600;}
+.paste textarea {resize:vertical; min-height:90px;}
+.paste .button {white-space:normal; height:auto; min-height:42px;}
+@media (max-width:520px) {
+ .paste-actions .button { flex:1 1 100%; }
+}

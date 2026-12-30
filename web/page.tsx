@@ -4,6 +4,7 @@ import {
   connect,
   identify,
   extract,
+  features,
   isSpring,
   login,
   type Account,
@@ -11,7 +12,7 @@ import {
 import { scaleRecipe } from "./domain.mjs";
 import { safeSource } from "./book.mjs";
 import { samples } from "./seeds";
-import { parseLines } from "./paste.mjs";
+import { importKind, parseLines } from "./paste.mjs";
 import {
   Heart,
   ChevronRight,
@@ -298,6 +299,7 @@ export default function Home() {
       steps: [""],
       changeNote: "",
     }),
+    [origin, setOrigin] = useState("MANUAL"),
     [sourceUrl, setSourceUrl] = useState(""),
     [sourceText, setSourceText] = useState(""),
     [editing, setEditing] = useState(false),
@@ -313,6 +315,17 @@ export default function Home() {
     [signup, setSignup] = useState(false);
   const [starred, setStarred] = useState<string[]>([]);
   const tr = (a: string, b: string) => (lang === "ja" ? b : a);
+  const kind = importKind(paste);
+  const textTooLong = kind === "text" && new TextEncoder().encode(paste).length > 24000;
+  const aiStatus = !account?.allowed
+    ? tr("AI는 허용된 계정에서만 쓸 수 있어요.", "AIは許可されたアカウントでのみ使えます。")
+    : !account.ai ? tr("AI 연결 설정을 확인해 주세요.", "AIの接続設定を確認してください。")
+    : account.youtube ? tr("텍스트와 YouTube 설명에서 추출할 수 있어요.", "テキストとYouTubeの概要欄から抽出できます。")
+    : tr("텍스트 추출을 사용할 수 있어요.", "テキストから抽出できます。");
+  const remaining = tr(
+    "오늘 남은 AI 요청 " + (account?.remaining ?? 0) + "회 · 일본 시간 자정에 초기화",
+    "今日のAI利用枠は残り" + (account?.remaining ?? 0) + "回です。日本時間の午前0時にリセットされます。",
+  );
   const demo = samples(lang);
   const hero = demo[featured];
   const sample = selected?.id.startsWith("seed-");
@@ -463,12 +476,20 @@ export default function Home() {
     );
   }
   async function importText(ai = false) {
-    if (!paste.trim()) return;
+    if (busy || kind === "empty" || kind === "invalid") return;
+    if (!ai && kind !== "text") return;
+    if (ai && (!account?.ai || !account.remaining || textTooLong || (kind === "youtube" && !account.youtube))) return;
     setBusy(true);
     setError("");
     try {
       const info = ai ? await extract(paste.trim(), lang) : null;
       const data = info?.extracted || parseLines(paste);
+      if (!data.ingredients.length && !data.steps.length) {
+        throw Error(tr(
+          "재료나 조리법을 찾지 못했어요. 영상 자막이나 레시피를 직접 붙여넣어 주세요.",
+          "材料や手順が見つかりません。字幕やレシピを直接貼り付けてください。",
+        ));
+      }
       if (
         data.ingredients.length > 100 ||
         data.steps.length > 100 ||
@@ -483,17 +504,23 @@ export default function Home() {
         );
       setForm((f) => ({
         ...f,
-        servings: data.servings ?? f.servings,
+        servings: ai ? (data.servings ?? null) : f.servings,
         ingredients: data.ingredients,
         steps: data.steps,
       }));
       setSourceText(info?.sourceText || paste);
-      if (info?.sourceUrl) setSourceUrl(info.sourceUrl);
+      setOrigin(info?.sourceType || "TEXT");
+      setSourceUrl(info?.sourceUrl || "");
+      setToast(tr("재료와 단계를 확인하고 이름을 붙여 저장해 주세요.", "材料と手順を確認し、名前を付けて保存してください。"));
       setDirty(true);
       setPaste("");
     } catch (e: any) {
       setError(e.message);
     } finally {
+      if (ai) {
+        const flags = await features().catch(() => ({remaining:0}));
+        setAccount((previous) => previous && ({...previous, ...flags}));
+      }
       setBusy(false);
     }
   }
@@ -510,6 +537,7 @@ export default function Home() {
       );
       setItems([]);
       setAccount(a);
+      setToast(tr("내 계정 번호 " + a.id, "アカウント番号 " + a.id));
       switchTab("book");
       setModal("");
     } catch (e: any) {
@@ -555,6 +583,7 @@ export default function Home() {
       steps: [""],
       changeNote: "",
     });
+    setOrigin("MANUAL");
     setSourceUrl("");
     setSourceText("");
     setError("");
@@ -575,6 +604,7 @@ export default function Home() {
       steps: [...v.steps],
       changeNote: "",
     });
+    setOrigin("MANUAL");
     setSourceUrl(selected?.sourceUrl || "");
     setSourceText(selected?.sourceText || "");
     setError("");
@@ -613,7 +643,8 @@ export default function Home() {
       const payload = editing
         ? { expectedVersionNo: selected!.currentVersionNo, content: form }
         : {
-            sourceType: "MANUAL",
+            sourceType: !sourceText.trim() ? "MANUAL"
+              : origin === "YOUTUBE" && !sourceUrl.trim() ? "TEXT" : origin,
             sourceUrl: sourceUrl.trim() || null,
             sourceText: sourceText.trim() || null,
             content: form,
@@ -1005,7 +1036,7 @@ export default function Home() {
           <a
             target="_blank"
             rel="noopener noreferrer"
-            href="https://github.com/sangwoo23/kitchen-bridge"
+            href="https://github.com/sangwoo23/kitchen-bridge/tree/deploy-web"
           >
             <FileCode2 size={16} />
             Spring Boot · GitHub
@@ -1038,6 +1069,19 @@ export default function Home() {
                 "お気に入りはこのブラウザに保存されます。",
               )}
             </p>
+            {location.hostname === "kitchen-bridge-sw23.onrender.com" && (
+              <p className="import-info">
+                {tr("포트폴리오 데모라 서버 저장 기간이 한정돼요. 중요한 레시피는 원본을 따로 보관해 주세요.",
+                    "デモ用サーバーの保存期間には限りがあります。大切なレシピは原本を手元に残してください。")}
+              </p>
+            )}
+            {account?.mode === "spring" && (
+              <div className="access-summary">
+                <strong>{tr("내 계정 번호", "アカウント番号")} {account.id}</strong>
+                <p>{aiStatus}</p>
+                {account.ai && <small>{remaining}</small>}
+              </div>
+            )}
             {isSpring ? (
               account?.mode === "spring" ? (
                 <button
@@ -1516,52 +1560,61 @@ export default function Home() {
               {storage}
             </small>
             {!editing && (
-              <details className="paste">
+              <details className="paste" open={account?.ai || undefined}>
                 <summary>
-                  {tr(
-                    "재료와 조리법을 한 번에 붙여넣기",
-                    "材料と手順をまとめて入力",
-                  )}
+                  {account?.youtube
+                    ? tr("YouTube 링크나 텍스트로 가져오기", "YouTubeのリンク・テキストから取り込む")
+                    : tr("재료와 조리법을 한 번에 붙여넣기", "材料と手順をまとめて入力")}
                 </summary>
                 <p>
-                  {tr(
-                    "재료명 뒤에 공백과 수량을 넣고, 조리 단계는 1. 로 시작하세요. 적용하면 아래 재료와 단계가 바뀝니다.",
-                    "材料名と分量はスペースで区切り、手順は 1. から始めます。下の材料と手順が置き換わります。",
-                  )}
+                  {tr("재료는 한 줄에 하나씩, 조리 단계는 1. 부터 적어 주세요. 적용하면 아래 재료와 단계가 바뀌어요.",
+                      "材料は1行に1つ、手順は 1. から始めます。反映すると下の材料と手順が置き換わります。")}
                 </p>
+                {account?.youtube && (
+                  <p className="import-info">
+                    {tr("YouTube 링크 하나를 넣으면 공개 설명란에서 레시피를 찾아요. 설명에 없는 내용은 자막을 직접 붙여넣어 주세요.",
+                        "YouTubeのリンクを1つ貼ると公開の概要欄を読み込みます。情報が足りなければ字幕を直接貼り付けてください。")}
+                  </p>
+                )}
                 <textarea
                   maxLength={30000}
-                  rows={5}
+                  disabled={busy}
+                  rows={4}
+                  aria-label={tr("가져올 레시피", "取り込むレシピ")}
                   value={paste}
                   onChange={(e) => {
                     setPaste(e.target.value);
                     setDirty(true);
                   }}
-                  placeholder={tr(
-                    "파스타 180g\n마늘 2쪽\n1. 면을 삶아요.",
-                    "パスタ 180g\nにんにく 2片\n1. パスタをゆでます。",
-                  )}
+                  placeholder={tr("파스타 180g\n마늘 2쪽\n1. 면을 삶아요.", "パスタ 180g\nにんにく 2片\n1. パスタをゆでます。")}
                 />
-                <button
-                  type="button"
-                  disabled={busy || !paste.trim()}
-                  onClick={() => importText()}
-                  className="button outline"
-                >
-                  {tr("줄별로 적용", "行ごとに反映")}
-                </button>
+                {kind === "invalid" ? (
+                  <p className="import-warn" role="alert">{tr("공개 YouTube 영상 링크 하나 또는 레시피 원문을 넣어 주세요.", "公開YouTube動画のリンク1つかレシピ本文を入力してください。")}</p>
+                ) : kind === "youtube" && !account?.youtube ? (
+                  <p className="import-warn" role="status">{tr("이 보관함에서는 영상 링크를 불러올 수 없어요. 설명란의 레시피를 복사해 붙여넣어 주세요.", "この保存先では動画のリンクを取り込めません。概要欄のレシピを貼り付けてください。")}</p>
+                ) : account?.ai && textTooLong ? (
+                  <p className="import-warn">{tr("AI 추출을 하려면 내용을 24,000바이트까지 줄여 주세요.", "AI抽出には24,000バイト以内のテキストを入力してください。")}</p>
+                ) : null}
+                <div className="paste-actions">
+                  {kind !== "youtube" && (
+                    <button type="button" disabled={busy || kind !== "text"} onClick={() => importText()} className="button outline">
+                      {tr("줄별로 적용", "行ごとに反映")}
+                    </button>
+                  )}
+                  {account?.ai && (
+                    <button type="button" className="button dark"
+                      disabled={busy || !account.remaining || textTooLong || !(kind === "text" || (kind === "youtube" && account.youtube))}
+                      onClick={() => importText(true)}>
+                      {busy ? tr("처리 중…","処理中…") : kind === "youtube" ? tr("설명란에서 AI 추출", "概要欄からAI抽出") : tr("텍스트에서 AI 추출", "テキストからAI抽出")}
+                    </button>
+                  )}
+                </div>
                 {account?.ai && (
-                  <button
-                    type="button"
-                    disabled={busy || !paste.trim()}
-                    className="button dark"
-                    onClick={() => importText(true)}
-                  >
-                    {tr(
-                      "AI 추출 (텍스트 또는 YouTube URL)",
-                      "AI 抽出（テキスト・YouTube URL）",
-                    )}
-                  </button>
+                  <p className="import-info" role="status">
+                    {remaining}<br/>
+                    {tr("AI 추출을 누르면 원문이나 영상 설명을 OpenAI로 보내고 사용료가 발생해요. 줄별 적용은 무료예요.",
+                        "AI抽出では本文または動画の説明をOpenAIに送り、利用料がかかります。行ごとの反映は無料です。")}
+                  </p>
                 )}
               </details>
             )}

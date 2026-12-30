@@ -80,7 +80,7 @@ export async function book(store, path, method = "GET", data = {}) {
       id: crypto.randomUUID(),
       createdAt: now,
       currentVersionNo: 1,
-      sourceType: "MANUAL",
+      sourceType: sourceText && data.sourceType === "TEXT" ? "TEXT" : "MANUAL",
       sourceUrl: safeSource(sourceUrl) || null,
       sourceText: sourceText || null,
       image: "custom",
