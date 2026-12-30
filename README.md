@@ -1,137 +1,65 @@
 # Kitchen Bridge
 
-YouTube動画の説明欄や入力テキストから、レシピを抽出・整理・編集するためのJavaバックエンドAPIです。
+動画やメモからレシピを整理し、作りたい人数と冷蔵庫の食材に合わせて分量を調整できる、日本語・韓国語対応の Web アプリです。
 
-現在はSwagger UIを使ってローカルで操作します。Web画面やモバイルアプリは未実装です。
+**[日本語で試す](https://kitchen-bridge-sw23.onrender.com/?lang=ja) · [한국어로 사용하기](https://kitchen-bridge-sw23.onrender.com/?lang=ko) · [公開版のソースコード](https://github.com/sangwoo23/kitchen-bridge/tree/deploy-web)**
 
-## 開発背景
+公開中の Web 版は `deploy-web` ブランチにあります。`main` には開発初期のバックエンドを残しています。以下は公開版の機能と設計です。
 
-動画や投稿を見ながら料理するとき、材料と分量を探し直したり、作りたい分量に合わせて計算したりするのは手間がかかります。そこで、レシピを保存し、自分の使い方に合わせて編集できる仕組みを考えました。
+## ログインなしで試す
 
-## 利用の流れ
+2 人分のパスタを 3 人分に増やすとき、手元のペンネ 250 g で足りるでしょうか。
 
-1. テキストまたはYouTube動画のURLを入力し、材料・分量・調理手順をAIで抽出します。
-2. 抽出結果を確認し、自分でレシピ名を付けて保存します。
-3. 保存したレシピを検索・編集し、人数に合わせた分量や代替材料の候補を確認します。
+1. 「冷蔵庫」にペンネを 250 g 登録します。
+2. 「バジルペーストのパスタ」を開き、「冷蔵庫の食材で置き換え」を選びます。
+3. パスタをペンネに変え、基本の数量を 180 g、作る人数を 3 にします。
+4. **必要量 270 g、不足分 20 g** が表示されます。バジルペーストも 60 g から 90 g に変わります。
 
-AIの抽出や提案はプレビューであり、自動的には保存・適用されません。
+分量を試すだけでは元のレシピや在庫は変わりません。内容を確認した後、自分のレシピとして保存できます。
+
+> 初回表示に時間がかかる場合があります。未ログイン時はブラウザに、ログイン時はアカウント別に PostgreSQL に保存します。デモ用サーバーには保存期限があるため、重要なデータは手元にも保管してください。
 
 ## 主な機能
 
-- **レシピの抽出:** YouTube動画の説明欄、または直接入力した字幕・テキストからAIで抽出します。
-- **名前の指定:** レシピ名はユーザーが決定します。
-- **保存・検索・編集:** レシピ名、材料、カテゴリーで検索し、材料や手順を編集できます。
-- **分量計算:** 人数または基準材料の分量に合わせて他の材料の分量を計算します。
-- **バージョン管理:** 元テキストと初回保存版を保持し、編集・復元時には新しいバージョンを作成します。
-- **代替材料の提案:** AIが候補を提示します。適用する材料と分量はユーザーが決めます。
-- **匿名利用:** メール登録なしで利用できるAPIを用意しています。メール・パスワードによる登録・ログインも選択可能です。
-- **多言語対応:** `Accept-Language`に`ko`・`ja`・`en`を指定し、APIの案内文とAI出力の言語を選択できます。
+- **取り込み**　レシピの文章を貼り付けて編集できます。AI を使う場合は、テキストや YouTube の概要欄からの抽出と、15 分以内の公開動画の映像・音声分析を選べます。
+- **食材の置き換え**　手動で選ぶか、AI に候補を依頼します。冷蔵庫にある食材を優先し、適した候補がないときだけ、別途用意する食材を提案します。
+- **分量の計算**　人数または材料一つの分量を基準に全体を再計算します。「少々」など数量が不明なものは数値に置き換えません。
+- **検索と履歴**　料理名・食材・カテゴリーから検索できます。過去のレシピを復元した場合も新しい版として保存し、編集履歴を残します。
 
-レシピは登録時の言語のまま保存されます。言語設定を変えても、保存済みの材料名や単位は自動翻訳されません。保存済みレシピのAI翻訳プレビューは別途実行できますが、数値と材料の単位は原文のままです。YouTubeの字幕・音声を自動取得する機能はなく、字幕や投稿文はテキストとして入力します。
+AI 機能は許可したアカウントに限定しています。抽出結果や提案は下書きとして表示し、利用者が確認してから反映します。
 
-## 技術構成
+## バックエンドの設計
 
-| 項目 | 使用技術 |
+| 課題 | 実装 |
 | --- | --- |
-| 言語・フレームワーク | Java 21、Spring Boot、Spring Data JPA |
-| データベース | PostgreSQL |
-| 認証・認可 | Spring Security、JWT、BCrypt、匿名認証 |
-| 外部API | OpenAI Responses API、YouTube Data API v3 |
-| 開発環境 | Maven、Docker Compose、Swagger UI |
-| テスト | JUnit、MockMvc、H2 |
+| 別の画面から古い内容を保存してしまう | [レシピの更新処理](https://github.com/sangwoo23/kitchen-bridge/blob/deploy-web/src/main/java/com/kitchenbridge/recipe/RecipeService.java)で行をロックし、編集開始時の版番号と現在の版番号を照合します。一致しない場合は HTTP 409 を返します。 |
+| 同じ食材が重複登録される | [冷蔵庫のデータ管理](https://github.com/sangwoo23/kitchen-bridge/blob/deploy-web/src/main/java/com/kitchenbridge/ai/PantryStore.java)で全角・半角や空白の違いを正規化し、所有者と正規化した食材名の組に一意制約を設けています。 |
+| AI が在庫にないものを手持ちの食材として扱う | [代替候補の検証](https://github.com/sangwoo23/kitchen-bridge/blob/deploy-web/src/main/java/com/kitchenbridge/ai/PantrySuggestions.java)で、本人の在庫リストにある候補だけに在庫 ID を割り当てます。 |
+| 同時リクエストで AI の利用上限を超える | [利用回数の管理](https://github.com/sangwoo23/kitchen-bridge/blob/deploy-web/src/main/java/com/kitchenbridge/ai/AiCallBudget.java)では外部 API の呼び出し前に、日次上限を条件とする SQL で利用回数を更新します。 |
 
-```mermaid
-flowchart TD
-    UI[Swagger UI] --> API[Spring Boot API]
-    API --> DB[(PostgreSQL)]
-    API --> AI[OpenAI API]
-    API --> YT[YouTube Data API]
+## 技術構成とテスト
+
+- **サーバー**　Java 21、Spring Boot、Spring Security、Spring Data JPA、PostgreSQL
+- **フロントエンド**　React、TypeScript、Vite
+- **外部サービス**　YouTube Data API v3、Gemini API、OpenAI Responses API
+- **実行環境**　Docker、Docker Compose、Render
+
+[公開版の検証時点](https://github.com/sangwoo23/kitchen-bridge/commit/d004cfc3a87d2523a20b341881da3e478419fc3c)で、サーバー側 21 件、Web 画面側 13 件の自動テストが通過しました。外部 AI の応答にはモックを使い、PostgreSQL では別のアカウントからのデータ参照や削除ができないことも確認しました。
+
+[サーバーのテスト](https://github.com/sangwoo23/kitchen-bridge/tree/deploy-web/src/test/java/com/kitchenbridge) · [Web の計算テスト](https://github.com/sangwoo23/kitchen-bridge/blob/deploy-web/web/fridge.test.mjs)
+
+## 公開版をローカルで動かす
+
+Docker と Git を用意し、新しい作業ディレクトリで実行します。
+
+```sh
+git clone --branch deploy-web --single-branch https://github.com/sangwoo23/kitchen-bridge.git
+cd kitchen-bridge
+cp .env.example .env
 ```
 
-## 設計上の工夫
+`.env` に `DB_PASSWORD` と、別途生成した 32 バイト以上のランダムな `JWT_SECRET` を設定します。`docker compose up --build` を実行し、[ローカルの Web 画面](http://localhost:8080/)を開きます。手動での登録・検索・分量調整に外部 API キーは不要です。
 
-### 元データと編集履歴を分ける
+[連携設定・API 一覧・開発手順](https://github.com/sangwoo23/kitchen-bridge/blob/deploy-web/README.md)
 
-元テキストが入力されている場合はそれを保持し、初回保存版と編集後のバージョンを分けて管理します。過去のバージョンを復元するときも、既存データを上書きせず、新しいバージョンとして保存します。
-
-### 分量が不明な材料を扱う
-
-「少々」のように数値が確認できない材料は、分量を `null` として扱います。分量計算では、数値がある材料だけに比率を適用します。計算結果は保存前に確認できるプレビューです。調理手順の文章中に書かれた数値は、自動では計算し直しません。
-
-### ユーザーごとにデータを分離する
-
-APIは認証済みユーザーとレシピの所有者を確認します。匿名利用ではインストールごとの秘密値を発行し、サーバー側にはそのハッシュを保存します。異なるユーザーは互いのレシピにアクセスできません。
-
-## 主なAPI
-
-| メソッド・パス | 内容 |
-| --- | --- |
-| `POST /api/auth/guest` | 匿名利用を開始 |
-| `POST /api/auth/guest/token` | 匿名利用のアクセストークンを更新 |
-| `POST /api/recipes` | レシピを保存 |
-| `GET /api/recipes` | レシピの一覧・検索 |
-| `GET /api/recipes/{id}` | レシピを取得 |
-| `PUT /api/recipes/{id}` | 編集内容を新しいバージョンとして保存 |
-| `GET /api/recipes/{id}/versions` | バージョン履歴を取得 |
-| `POST /api/recipes/{id}/scale` | 分量計算のプレビュー |
-| `POST /api/extractions/text` | 入力テキストからレシピを抽出 |
-| `POST /api/extractions/youtube` | YouTube説明欄からレシピを抽出 |
-| `POST /api/recipes/{id}/substitutions` | 代替材料を提案 |
-| `POST /api/recipes/{id}/translations` | レシピ翻訳のプレビュー |
-| `GET /api/languages` | 対応言語一覧 |
-| `GET /api/i18n` | 選択言語の表示文言 |
-
-## ローカル実行
-
-Docker Desktopを起動し、`compose.yaml`と`pom.xml`があるプロジェクトフォルダーで設定ファイルを作成します。以下はWindowsのコマンドプロンプト用です。すでに`.env`がある場合は上書きせず、そのファイルを使用します。
-
-```cmd
-copy .env.example .env
-notepad .env
-```
-
-`.env`の `DB_PASSWORD` と `JWT_SECRET` を設定して保存します。AI機能を使用する場合は `OPENAI_API_KEY`、YouTube動画の説明欄を読み込む場合は `YOUTUBE_API_KEY` も設定します。外部APIの利用には、それぞれの設定・利用枠が必要です。OpenAI APIは利用量に応じた料金が発生する場合があります。APIキーや`.env`はリポジトリへ公開しません。
-
-```cmd
-docker compose up --build
-```
-
-起動後、ブラウザーで `http://localhost:8080/swagger-ui/index.html` を開きます。
-
-### Swagger UIでの操作例
-
-1. `POST /api/auth/guest`で **Try it out** → **Execute** を押し、匿名ユーザーを作成します。
-2. 応答の`accessToken`の値をコピーし、画面上部の **Authorize** に入力します。
-3. `POST /api/extractions/text`で`Accept-Language`に`ja`を指定し、以下のJSONを送信します。
-
-```json
-{
-  "text": "鶏もも肉300g、玉ねぎ1個。鶏肉と玉ねぎに火が通るまで炒める。"
-}
-```
-
-抽出結果を確認後、`POST /api/recipes`から保存できます。テキスト抽出にはOpenAI APIキーと利用枠が必要です。匿名ユーザーを継続して利用する場合、`deviceSecret`を安全に保管し、`POST /api/auth/guest/token`でアクセストークンを再発行します。認証情報はリポジトリへ公開しないでください。
-
-## 自動テスト
-
-DockerでJUnitテストを実行できます。H2とモックを使用し、実際のOpenAI APIは呼び出しません。
-
-```cmd
-docker build --target build -t kitchen-bridge-check .
-docker run --rm kitchen-bridge-check mvn -B -ntp test
-```
-
-## 動作確認と現在の状態
-
-- Dockerでの起動とSwagger UIからの操作を行い、実際のOpenAI APIを使ったテキスト抽出でHTTP 200の応答を確認しました。
-- JUnit、MockMvc、H2を使ったテストコードを用意しています。その他のAPIやYouTube連携を含め、検証と改善を継続しています。AIの応答は誤る可能性があるため、元の情報との照合が必要です。
-- このリポジトリはバックエンドAPIです。Web・モバイル画面とインターネット公開は今後の課題です。
-- 初期コードの作成には生成AIを活用しました。仕様を検討し、コードの理解と動作確認・改善を進めています。
-
-## 今後の改善
-
-- Web画面とモバイル向け画面の実装
-- 外部APIとPostgreSQLを用いた結合テストの拡充
-- 共有されたレシピを別言語で安全に表示する方法の検討
-- 匿名利用の認証情報の安全な保存とデータ復旧方法
-- 公開環境での利用制限、データベース移行・バックアップ
+個人開発プロジェクトです。実装、コードレビュー、テスト作成、デプロイに生成 AI を活用しています。
