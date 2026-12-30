@@ -17,16 +17,19 @@ class ExtractionFlowTest {
     @Test void explicitAccountOnlyAndNoCallsOnFeatureCheck() {
         var service = mock(AiService.class);
         var budget = mock(AiCallBudget.class);
-        var controller = new AiController(service, new RequestGuard("9"), budget);
+        var video = mock(GeminiVideoClient.class);
+        var controller = new AiController(service, new RequestGuard("9"), budget, video);
         var other = Jwt.withTokenValue("test").header("alg", "none").subject("8").build();
         var owner = Jwt.withTokenValue("test").header("alg", "none").subject("9").build();
-        assertThat(controller.features(other)).isEqualTo(new AiController.Features(false, false, false, 0));
+        assertThat(controller.features(other)).isEqualTo(new AiController.Features(false, false, false, 0, false));
         assertThatThrownBy(() -> controller.text(other, new AiService.TextRequest("rice"))).hasMessage("error.aiAccess");
-        verifyNoInteractions(service, budget);
+        assertThatThrownBy(() -> controller.video(other, new AiService.YoutubeRequest("https://youtu.be/abcdefghijk"))).hasMessage("error.aiAccess");
+        verifyNoInteractions(service, budget, video);
+        when(video.ready()).thenReturn(true);
         when(service.textReady()).thenReturn(true);
         when(service.youtubeReady()).thenReturn(true);
         when(budget.remaining()).thenReturn(2);
-        assertThat(controller.features(owner)).isEqualTo(new AiController.Features(true, true, true, 2));
+        assertThat(controller.features(owner)).isEqualTo(new AiController.Features(true, true, true, 2, true));
         verify(budget, never()).reserve();
     }
 
