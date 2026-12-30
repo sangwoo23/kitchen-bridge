@@ -12,10 +12,18 @@ import static com.kitchenbridge.ai.AiService.*;
 public class AiController {
     private final AiService ai;
     private final com.kitchenbridge.config.RequestGuard guard;
-    public AiController(AiService ai, com.kitchenbridge.config.RequestGuard guard) { this.ai = ai; this.guard = guard; }
+    private final AiCallBudget budget;
+    public AiController(AiService ai, com.kitchenbridge.config.RequestGuard guard, AiCallBudget budget) {
+        this.ai = ai;
+        this.guard = guard;
+        this.budget = budget;
+    }
+    public record Features(boolean ai, boolean youtube, boolean allowed, int remaining) {}
     @GetMapping("/api/features")
-    public java.util.Map<String,Boolean> features(@AuthenticationPrincipal Jwt jwt) {
-        return java.util.Map.of("ai", guard.allowsAi(jwt.getSubject()));
+    public Features features(@AuthenticationPrincipal Jwt jwt) {
+        boolean allowed = guard.allowsAi(jwt.getSubject());
+        if (!allowed) return new Features(false, false, false, 0);
+        return new Features(ai.textReady(), ai.youtubeReady(), true, budget.remaining());
     }
     @PostMapping("/api/extractions/text")
     public ExtractionPreview text(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody TextRequest request) { guard.checkAi(jwt); return ai.text(request.text()); }

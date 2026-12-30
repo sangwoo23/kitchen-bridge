@@ -29,6 +29,15 @@ public class AiService {
     public AiService(OpenAiClient ai, YouTubeClient youtube, RecipeService recipes, ObjectMapper mapper, Validator validator, Messages messages) {
         this.ai = ai; this.youtube = youtube; this.recipes = recipes; this.mapper = mapper; this.validator = validator; this.messages = messages;
     }
+    @jakarta.annotation.PostConstruct
+    void reportConfiguration() {
+        // Presence only. Never print credentials or run a paid request during boot.
+        org.slf4j.LoggerFactory.getLogger(AiService.class).info(
+                "Integration settings present OpenAI={} YouTube={}", ai.configured(), youtube.configured());
+    }
+    public boolean textReady() { return ai.configured(); }
+    public boolean youtubeReady() { return textReady() && youtube.configured(); }
+
     public record TextRequest(@NotBlank @Size(max = 30000) String text) {}
     public record YoutubeRequest(@NotBlank @Size(max = 2048) String url) {}
     public record SuggestRequest(@NotNull @Min(0) Integer ingredientIndex, @Size(max = 500) String additionalContext) {}

@@ -25,6 +25,7 @@ public class YouTubeClient {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private static final Set<String> HOSTS = Set.of("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be");
     public YouTubeClient(ObjectMapper mapper, @Value("${app.youtube-api-key}") String apiKey) { this.mapper = mapper; this.apiKey = apiKey; }
+    public boolean configured() { return apiKey != null && !apiKey.isBlank(); }
     public String videoId(String url) {
         try {
             URI uri = URI.create(url);
@@ -54,7 +55,7 @@ public class YouTubeClient {
     }
     public String description(String url) {
         String id = videoId(url);
-        if (apiKey == null || apiKey.isBlank()) throw AppException.unavailable("error.youtubeKey");
+        if (!configured()) throw AppException.unavailable("error.youtubeKey");
         String key = URLEncoder.encode(apiKey, StandardCharsets.UTF_8);
         URI uri = URI.create("https://www.googleapis.com/youtube/v3/videos?part=snippet&id=" + id + "&key=" + key);
         try {
