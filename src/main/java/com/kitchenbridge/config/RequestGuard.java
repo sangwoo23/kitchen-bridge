@@ -1,6 +1,10 @@
 package com.kitchenbridge.config;
 
 import jakarta.servlet.*;
+import org.springframework.core.annotation.Order;
+import org.springframework.core.Ordered;
+import org.springframework.http.MediaType;
+import java.io.ByteArrayInputStream;
 import jakarta.servlet.http.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -13,6 +17,7 @@ import java.util.stream.Collectors;
 
 /** Single-instance safety cap. Add an edge limiter before opening sign-ups at scale. */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class RequestGuard extends OncePerRequestFilter {
     private record Count(long window, int hits) {}
     private final Map<String, Count> counters = new LinkedHashMap<>();
@@ -41,20 +46,55 @@ public class RequestGuard extends OncePerRequestFilter {
         return true;
     }
 
-    @Override protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res,
-                                               FilterChain chain) throws IOException, ServletException {
-        if (req.getContentLengthLong() > 512000) { res.sendError(413); return; }
-        String path = req.getServletPath();
-        if (path.isEmpty()) path = req.getRequestURI().substring(req.getContextPath().length());
-        if (path.startsWith("/api/") && !"GET".equals(req.getMethod())) {
-            boolean login = path.startsWith("/api/auth/");
-            if (!accept((login ? "login:" : "write:") + req.getRemoteAddr(), login ? 30 : 120)) {
-                res.setHeader("Retry-After", "60");
-                res.setStatus(429);
-                return;
+    private static final int MAX_BODY=512_000;
+    private void reject(HttpServletResponse res,int status,String ko,String ja,String en,Locale locale) throws IOException {
+        res.setStatus(status);
+        res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        res.setCharacterEncoding("UTF-8");
+        String msg=switch (locale.getLanguage()) { case "ja" -> ja; case "en" -> en; default -> ko; };
+        res.getWriter().write("{\"status\":"+status+",\"message\":\""+msg+"\"}");
+    }
+    private void tooLarge(HttpServletResponse res,Locale locale) throws IOException {
+        reject(res,413,"내용을 줄여 주세요.","入力内容を短くしてください。","Request is too large.",locale);
+    }
+
+    @Override protected void doFilterInternal(HttpServletRequest req,HttpServletResponse res,FilterChain chain)
+            throws IOException,ServletException {
+        String path=req.getRequestURI().substring(req.getContextPath().length());
+        if(!path.startsWith("/api/")) {chain.doFilter(req,res);return;}
+        res.setHeader("Cache-Control","no-store");
+        if(req.getContentLengthLong()>MAX_BODY) {tooLarge(res,req.getLocale());return;}
+        if(!"GET".equals(req.getMethod()) && !"HEAD".equals(req.getMethod())) {
+            boolean auth=path.startsWith("/api/auth/");
+            if(auth && "cross-site".equals(req.getHeader("Sec-Fetch-Site"))) {
+                reject(res,403,"요청을 확인해 주세요.","リクエストを確認してください。","Request denied.",req.getLocale());return;
+            }
+            String ip=req.getRemoteAddr();
+            if(!accept((auth?"login:":"write:")+ip,auth?30:120)
+                    || (auth && path.endsWith("/request") && !accept("mail:"+ip,5))) {
+                res.setHeader("Retry-After","60");
+                reject(res,429,"잠시 후 다시 시도해 주세요.","少し待ってからお試しください。","Please try again later.",req.getLocale());return;
+            }
+            if (req.getContentLengthLong()<0 && req.getContentType()!=null &&
+                    (req.getContentType().toLowerCase(Locale.ROOT).startsWith("application/json") || req.getContentType().toLowerCase(Locale.ROOT).contains("+json"))) {
+                // Bound chunked payloads before Jackson deserializes them.
+                byte[] data=req.getInputStream().readNBytes(MAX_BODY+1);
+                if(data.length>MAX_BODY){tooLarge(res,req.getLocale());return;}
+                req=new HttpServletRequestWrapper(req) {
+                    final ByteArrayInputStream buffer=new ByteArrayInputStream(data);
+                    @Override public ServletInputStream getInputStream() {
+                        return new ServletInputStream() {
+                            public int read(){return buffer.read();}
+                            public int read(byte[] b,int off,int len){return buffer.read(b,off,len);}
+                            public boolean isFinished(){return buffer.available()==0;}
+                            public boolean isReady(){return true;}
+                            public void setReadListener(ReadListener l){throw new UnsupportedOperationException();}
+                        };
+                    }
+                };
             }
         }
-        chain.doFilter(req, res);
+        chain.doFilter(req,res);
     }
     public void checkAi(Jwt jwt) {
         if (jwt == null || !allowsAi(jwt.getSubject()))

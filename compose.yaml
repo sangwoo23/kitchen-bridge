@@ -28,6 +28,8 @@ services:
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
       AI_ALLOWED_USER_IDS: ${AI_ALLOWED_USER_IDS:-}
       DOCS_ENABLED: ${DOCS_ENABLED:-false}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      KB_MAIL_FROM: ${KB_MAIL_FROM:-}
     depends_on:
       db:
         condition: service_healthy

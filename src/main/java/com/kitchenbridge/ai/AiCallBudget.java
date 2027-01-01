@@ -1,7 +1,6 @@
 package com.kitchenbridge.ai;
 
 import com.kitchenbridge.common.AppException;
-import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -32,7 +31,6 @@ public class AiCallBudget {
         this.clock = clock;
     }
 
-    @PostConstruct
     void initialize() {
         db.execute("CREATE TABLE IF NOT EXISTS ai_daily_usage (usage_date DATE PRIMARY KEY, attempts INTEGER NOT NULL)");
     }

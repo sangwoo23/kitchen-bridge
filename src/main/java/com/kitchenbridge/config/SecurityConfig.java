@@ -1,6 +1,10 @@
 package com.kitchenbridge.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kitchenbridge.auth.LoginSessions;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.core.*;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import com.kitchenbridge.common.ApiExceptionHandler.ErrorBody;
 import com.kitchenbridge.common.Messages;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
@@ -41,7 +45,18 @@ public class SecurityConfig {
         return new SecretKeySpec(bytes, "HmacSHA256");
     }
     @Bean JwtEncoder jwtEncoder(SecretKey key) { return new NimbusJwtEncoder(new ImmutableSecret<>(key)); }
-    @Bean JwtDecoder jwtDecoder(SecretKey key) { return NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build(); }
+    @Bean JwtDecoder jwtDecoder(SecretKey key, JdbcTemplate db) {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
+        var defaults = JwtValidators.createDefault();
+        decoder.setJwtValidator(jwt -> {
+            var result = defaults.validate(jwt);
+            if (result.hasErrors()) return result;
+            if (jwt.getExpiresAt() != null && jwt.getExpiresAt().isAfter(Instant.now()) && LoginSessions.active(db,jwt))
+                return OAuth2TokenValidatorResult.success();
+            return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
+        });
+        return decoder;
+    }
     @Bean PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); }
     @Bean
     SecurityFilterChain security(HttpSecurity http, Messages messages, ObjectMapper mapper) throws Exception {
@@ -61,8 +76,9 @@ public class SecurityConfig {
                 .headers(h -> h.contentSecurityPolicy(c -> c.policyDirectives("default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login", "/api/auth/guest", "/api/auth/guest/token").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/food/**", "/favicon.svg", "/api/languages", "/api/i18n").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login", "/api/auth/guest", "/api/auth/guest/token",
+                                "/api/auth/refresh", "/api/auth/password/request", "/api/auth/password/reset").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/food/**", "/favicon.svg", "/api/languages", "/api/i18n", "/api/health", "/api/auth/options").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(unauthorized))

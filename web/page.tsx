@@ -1,4 +1,3 @@
-"use client";
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   connect,
@@ -6,9 +5,10 @@ import {
   extract,
   features,
   isSpring,
-  login,
+
   type Account,
 } from "./connection";
+import { AccountPanel } from "./AccountPanel";
 import { Fridge } from "./FridgePanel";
 import { scaleRecipe } from "./domain.mjs";
 import { safeSource } from "./book.mjs";
@@ -316,7 +316,7 @@ export default function Home() {
   const [featured, setFeatured] = useState(0),
     [step, setStep] = useState(0),
     [paste, setPaste] = useState(""),
-    [signup, setSignup] = useState(false);
+    [expired, setExpired] = useState(false);
   const [starred, setStarred] = useState<string[]>([]);
   const tr = (a: string, b: string) => (lang === "ja" ? b : a);
   const kind = importKind(paste);
@@ -349,16 +349,17 @@ export default function Home() {
       preferred = opt || localStorage.getItem("kb-language") || preferred;
     } catch {}
     setLang(preferred.startsWith("ja") ? "ja" : "ko");
-    try {
-      const list = JSON.parse(localStorage.getItem("kb-stars") || "[]");
-      if (Array.isArray(list)) setStarred(list);
-    } catch {}
+    const promptLogin=()=>setExpired(true);
+    window.addEventListener("kb-expired",promptLogin);
     identify()
       .then(setAccount)
       .catch((e) => {
         setError(e.message);
         setLoading(false);
+        setAccount({mode:"browser"});
+        setToast(tr("연결을 확인하세요. 현재 기기에만 저장합니다.","接続を確認してください。現在はこの端末にのみ保存します。"));
       });
+    return ()=>window.removeEventListener("kb-expired",promptLogin);
   }, []);
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -373,13 +374,20 @@ export default function Home() {
       return () => clearTimeout(id);
     }
   }, [toast]);
+  const starKey=account?.mode==="spring" ? "kb-stars-"+account.id : "kb-stars";
+  useEffect(()=>{
+    try {
+      const list=JSON.parse(localStorage.getItem(starKey)||"[]");
+      setStarred(Array.isArray(list)?list:[]);
+    }catch{setStarred([])}
+  },[starKey]);
   function favorite(id: string) {
     const next = starred.includes(id)
       ? starred.filter((i) => i !== id)
       : [...starred, id];
     setStarred(next);
     try {
-      localStorage.setItem("kb-stars", JSON.stringify(next));
+      localStorage.setItem(starKey, JSON.stringify(next));
     } catch {}
   }
   async function request(path = "", opts: any = {}) {
@@ -400,8 +408,10 @@ export default function Home() {
       };
     return result;
   }
+  const loadIndex=useRef(0);
   async function load() {
     if (!account) return;
+    const attempt=++loadIndex.current;
     setLoading(true);
     setError("");
     try {
@@ -411,6 +421,7 @@ export default function Home() {
         const next = await request("?size=100&page=" + p);
         all = all.concat(next.items);
       }
+      if(attempt!==loadIndex.current)return;
       setItems(
         all.map((r: any) => ({
           ...r,
@@ -419,9 +430,9 @@ export default function Home() {
         })),
       );
     } catch (e: any) {
-      setError(e.message);
+      if(attempt===loadIndex.current)setError(e.message);
     } finally {
-      setLoading(false);
+      if(attempt===loadIndex.current)setLoading(false);
     }
   }
   useEffect(() => {
@@ -530,28 +541,6 @@ export default function Home() {
       setError(e.message);
     } finally {
       if (ai) await refreshQuota();
-      setBusy(false);
-    }
-  }
-  async function signIn(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    const data = new FormData(e.currentTarget);
-    try {
-      const a = await login(
-        String(data.get("email")),
-        String(data.get("password")),
-        signup ? String(data.get("name")) : undefined,
-      );
-      setItems([]);
-      setAccount(a);
-      setToast(tr("내 계정 번호 " + a.id, "アカウント番号 " + a.id));
-      switchTab("book");
-      setModal("");
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
       setBusy(false);
     }
   }
@@ -1065,6 +1054,18 @@ export default function Home() {
             apply={draft => {startEdit();setForm(draft);setDirty(true)}}/>
         </Modal>
       )}
+      {expired && account?.mode==="spring" && (
+        <Modal className="account-modal" close={()=>setExpired(false)}>
+          <div className="accountContent">
+            <h2>{tr("다시 로그인","再ログイン")}</h2>
+            <p>{tr("작성 중인 내용은 그대로 있어요. 다시 로그인한 뒤 저장해 주세요.","入力内容は残っています。ログイン後にもう一度保存してください。")}</p>
+            <AccountPanel current={account} lang={lang} reauth onChange={a=>{
+              setExpired(false);setError("");setAccount(a);
+            }}/>
+            <button className="button outline" onClick={()=>setExpired(false)}>{t.close}</button>
+          </div>
+        </Modal>
+      )}
       {modal === "account" && (
         <Modal close={close} className="account-modal">
           <div className="modal-heading">
@@ -1104,72 +1105,10 @@ export default function Home() {
                 {(account.ai || account.video) && <small>{remaining}</small>}
               </div>
             )}
-            {isSpring ? (
-              account?.mode === "spring" ? (
-                <button
-                  className="button dark"
-                  onClick={() => location.reload()}
-                >
-                  {tr("로그아웃", "ログアウト")}
-                </button>
-              ) : (
-                <form onSubmit={signIn}>
-                  {signup && (
-                    <input
-                      name="name"
-                      required
-                      placeholder={tr("이름", "名前")}
-                      maxLength={80}
-                    />
-                  )}
-                  <input
-                    type="email"
-                    name="email"
-                    autoComplete="username"
-                    required
-                    placeholder={tr("이메일", "メールアドレス")}
-                  />
-                  <input
-                    type="password"
-                    name="password"
-                    autoComplete={signup ? "new-password" : "current-password"}
-                    minLength={8}
-                    required
-                    placeholder={tr(
-                      "비밀번호 8자 이상",
-                      "パスワード 8文字以上",
-                    )}
-                  />
-                  <button disabled={busy} className="button primary">
-                    {signup
-                      ? tr("회원가입", "新規登録")
-                      : tr("로그인", "ログイン")}
-                  </button>
-                  <button
-                    type="button"
-                    className="button outline"
-                    onClick={() => setSignup(!signup)}
-                  >
-                    {signup
-                      ? tr("로그인", "ログイン")
-                      : tr("회원가입", "新規登録")}
-                  </button>
-                </form>
-              )
-            ) : account?.link ? (
-              <a className="button dark" href={account.link} target="_top">
-                {account.mode === "cloud"
-                  ? tr("로그아웃", "ログアウト")
-                  : tr("ChatGPT로 로그인", "ChatGPT でログイン")}
-              </a>
-            ) : (
-              <button
-                className="button outline"
-                onClick={() => location.reload()}
-              >
-                {t.retry}
-              </button>
-            )}
+            <AccountPanel lang={lang} current={account} onVerified={()=>setAccount(a=>a?{...a,verified:true}:a)} onChange={a=>{
+              setItems([]); setAccount(a); switchTab("book"); setModal("");
+              setToast(tr("내 계정 번호 " + a.id, "アカウント番号 " + a.id));
+            }} />
             <p className="tech">
               {isSpring
                 ? "Spring Boot · PostgreSQL"

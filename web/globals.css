@@ -2305,3 +2305,11 @@ body {
  .kb .stock-tools button {font-size:13px}
 }
 .stock-priority {flex-basis:100%; line-height:1.55; font-size:14px;}
+.session-tools { overflow-wrap:anywhere; margin:16px 0; }
+.session-tools label { display:flex; gap:10px; align-items:center; margin:4px 0 18px; line-height:1.5; cursor:pointer; }
+.accountContent .session-tools input[type=checkbox] { accent-color:#174538; height:19px; width:19px; min-width:19px; margin:0; padding:0; }
+.session-tools .button { margin-block:4px; min-height:44px; height:auto; white-space:normal; }
+.session-tools .erase-link { background:transparent; border:0; color:#943629; font:inherit; display:block; text-decoration:underline; text-underline-offset:4px; padding:12px 0; margin-top:10px; }
+.session-tools .erase-confirm { background:#953120; color:white; }
+.session-tools [role=alert], .session-tools .erase-note { color:#8c3022; background:#fff1ec; padding:12px; border-radius:10px; }
+.session-tools [role=status] { color:#175342; background:#ecf6ed; padding:12px; border-radius:10px; }
