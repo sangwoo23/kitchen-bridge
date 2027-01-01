@@ -6,9 +6,9 @@ services:
     plan: free
     region: singapore
     branch: deploy-web
-    autoDeployTrigger: "off"
+    autoDeployTrigger: checksPass
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /api/languages
+    healthCheckPath: /api/health
     envVars:
       - key: JWT_SECRET
         generateValue: true

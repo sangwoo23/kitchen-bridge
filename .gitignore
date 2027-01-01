@@ -9,3 +9,6 @@
 node_modules/
 web/dist/
 *.log
+*.dump
+*.dump.sha256
+*.sql.gz
