@@ -33,6 +33,16 @@ public class ApiExceptionHandler {
     ResponseEntity<ErrorBody> malformed(Exception ex) {
         return error(HttpStatus.BAD_REQUEST, messages.text("error.malformed"), List.of());
     }
+    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class})
+    ResponseEntity<ErrorBody> parameterError(Exception ex) {
+        return error(HttpStatus.BAD_REQUEST, messages.text("error.validation"), List.of());
+    }
+    @ExceptionHandler({org.springframework.dao.DataAccessResourceFailureException.class,
+            org.springframework.transaction.CannotCreateTransactionException.class})
+    ResponseEntity<ErrorBody> unavailable(Exception ex) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, messages.text("error.retry"), List.of());
+    }
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<ErrorBody> conflict(DataIntegrityViolationException ex) {
         return error(HttpStatus.CONFLICT, messages.text("error.dataConflict"), List.of());
